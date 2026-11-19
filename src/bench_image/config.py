@@ -47,6 +47,11 @@ def load_runtime(path=None):
 
 def worker_environment(runtime, *,world_size,model_name):
     env=dict(os.environ)
+    for key in ('RANK','LOCAL_RANK','WORLD_SIZE','LOCAL_WORLD_SIZE','MASTER_ADDR','MASTER_PORT',
+                'GROUP_RANK','GROUP_WORLD_SIZE','ROLE_RANK','ROLE_WORLD_SIZE'):
+        env.pop(key,None)
+    for key in list(env):
+        if key.startswith('TORCHELASTIC_'):env.pop(key)
     for key in ('HF_TOKEN','HUGGING_FACE_HUB_TOKEN','GH_TOKEN','GITHUB_TOKEN'):env.pop(key,None)
     env.update({k:str(v) for k,v in runtime.get('environment',{}).items()})
     env.update({k:str(v) for k,v in runtime['assets'].items()})

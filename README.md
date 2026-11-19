@@ -255,6 +255,25 @@ set, incomplete official repetition group, missing metric, parse failure or
 nonfinite value cannot become a completed full report. Failed judgments are
 not zero-filled. Regeneration is unnecessary for a score-only retry.
 
+### Existing torchrun jobs
+
+`ImageBench.evaluate_distributed(samples_dir, records_path=..., model=...,
+caption_key="flux3_upsampler", generation_config={"num_inference_steps": 4})` integrates with
+an already initialized PyTorch process group. `records_path` points to a JSON
+list containing `benchmark`, benchmark-local `id`, original `prompt`, ordered
+fixed `seeds`, scoring `metadata`, and optional model-specific caption fields.
+The library expands the explicit seed lists into native records, restoring
+derived IDs, paths, and protocol fields without recalculating seeds;
+`caption_key` selects the model input while scoring retains the original prompt. Use the optional `distributed`
+extra or an existing PyTorch environment. Every rank calls the method; local
+rank zero on each node runs that node's assigned native scorers using its local
+GPUs. Four-GPU nodes are supported alongside one- and eight-GPU allocations.
+Scorer subprocesses keep their runtime-selected Python environments and do not
+inherit outer torchrun rank variables. Preparation and scorer failures propagate
+to all ranks; only a fully collected report is returned.
+DPG-Bench defaults `NCCL_NVLS_ENABLE=0` to avoid NVLS initialization hangs
+inside an outer NCCL allocation; an explicitly supplied value is respected.
+
 ## Reproduce the fixed-image example
 
 The versioned [`examples/reference.zip`](examples/reference.zip) contains

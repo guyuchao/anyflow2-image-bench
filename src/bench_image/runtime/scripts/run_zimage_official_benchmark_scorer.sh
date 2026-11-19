@@ -34,8 +34,8 @@ export TRITON_CACHE_DIR="$SCORER_CACHE_ROOT/triton"
 export PYTHONPYCACHEPREFIX="$SCORER_CACHE_ROOT/pycache"
 
 [[ "$MODE" == smoke || "$MODE" == full ]] || { echo "mode must be smoke or full" >&2; exit 2; }
-((WORLD_SIZE == 1 || WORLD_SIZE == 8)) || {
-  echo "BENCH_SCORER_WORLD_SIZE must be 1 or 8" >&2
+((WORLD_SIZE == 1 || WORLD_SIZE == 4 || WORLD_SIZE == 8)) || {
+  echo "BENCH_SCORER_WORLD_SIZE must be 1, 4 or 8" >&2
   exit 2
 }
 mkdir -p "$OUTPUT/logs"
@@ -134,7 +134,12 @@ if height != width:
 print(width)
 PY
 )
-    "$PYTHON" -m accelerate.commands.launch --num_processes "$WORLD_SIZE" \
+    ACCELERATE_ARGS=(--num_processes "$WORLD_SIZE" --num_machines 1 --mixed_precision no --dynamo_backend no)
+    if (( WORLD_SIZE > 1 )); then
+      ACCELERATE_ARGS+=(--multi_gpu --main_process_port "${DPGBENCH_PORT:-29500}")
+    fi
+    # Avoid NVLS initialization hangs on Hopper nodes with an outer NCCL job.
+    NCCL_NVLS_ENABLE="${NCCL_NVLS_ENABLE:-0}" "$PYTHON" -m accelerate.commands.launch "${ACCELERATE_ARGS[@]}" \
       "$SOURCE_ROOT/dpgbench/src/eval/dpgbench/step2_compute_dpg_bench.py" \
       --image_root_path "$LAYOUT/dpgbench" --resolution "$DPG_RESOLUTION" \
       --csv "$SOURCE_ROOT/dpgbench_questions/dpgbench.csv" \

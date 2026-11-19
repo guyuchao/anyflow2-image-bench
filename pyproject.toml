@@ -12,6 +12,9 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 dependencies = ["Pillow>=10", "pandas>=2,<3", "pyarrow>=14", "huggingface-hub>=0.34", "PyYAML>=6"]
 
+[project.optional-dependencies]
+distributed = ["torch>=2.4"]
+
 [project.scripts]
 bench-image = "bench_image.cli:main"
 

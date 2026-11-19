@@ -167,7 +167,7 @@ def evaluate(root,runtime,*,benchmarks=None,devices='0',model_name='model',force
     _lock(root/'evaluation_config.json',dict(model_name=model_name,diagnostic_subset=partial,
             image_count=len(records),source_root=runtime['source_root'],runtime_file=runtime['_file']))
     tokens=_device_tokens(devices)
-    if len(tokens) not in (1,8):raise ValueError('Use one GPU or one eight-GPU allocation')
+    if len(tokens) not in (1,4,8):raise ValueError('Use one, four, or eight GPUs per scorer')
     env=worker_environment(runtime,world_size=len(tokens),model_name=model_name)
     env['CUDA_VISIBLE_DEVICES']=','.join(tokens)
     env['TIIF_PORT']=str(_port());env['WISE_PORT']=str(_port())
@@ -193,6 +193,7 @@ def evaluate(root,runtime,*,benchmarks=None,devices='0',model_name='model',force
         local=dict(env,BENCH_SCORER_LOCAL_CACHE_ROOT=tempfile.mkdtemp(prefix='bench-image-'+name+'-'),
                    BENCH_SCORER_WORLD_SIZE=str(len(chosen)),CUDA_VISIBLE_DEVICES=','.join(chosen))
         if partial:local.update(TIIF_CLIENTS='1',WISE_MAX_WORKERS='1')
+        local['DPGBENCH_PORT']=str(_port())
         started=time.perf_counter()
         if name=='oneig_en':_oneig(root,source,local,chosen,partial=partial)
         else:

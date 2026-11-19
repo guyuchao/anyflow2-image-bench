@@ -33,6 +33,24 @@ def write_jsonl(path,rows):
     path.write_text(''.join(json.dumps(row,ensure_ascii=False)+'\n' for row in rows))
 
 
+def expand_prompt_records(prompts, *, height=1024, width=1024):
+    """Expand compact prompt metadata using its explicit, ordered fixed seeds."""
+    records=[]
+    for item in prompts:
+        benchmark=item['benchmark'];prompt_index=int(item['id'])
+        metadata=dict(item['metadata'])
+        if benchmark in ('geneval','geneval2'):metadata['prompt']=item['prompt']
+        for sample_index,seed in enumerate(item['seeds']):
+            row={key:value for key,value in item.items() if key not in ('id','seeds')}
+            row.update(prompt_index=prompt_index,sample_index=sample_index,
+                artifact_id=f'{benchmark}:{prompt_index}:{sample_index}',metadata=metadata,
+                height=height,width=width,resolution_policy=OFFICIAL_PROTOCOLS[benchmark].resolution_policy,
+                index=len(records),profile='official_report',reportable=True,seed=seed)
+            row['image_path']=str(output_path_for_record('.',row))
+            records.append(row)
+    return records
+
+
 def validate_records(rows, *, require_full=False):
     if not rows:raise ValueError('Empty generation selection')
     ids=[r['artifact_id'] for r in rows]

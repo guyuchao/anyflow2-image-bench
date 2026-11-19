@@ -42,6 +42,11 @@ class ImageBench:
         return generation_samples(source_root=source,benchmarks=benchmarks or BENCHMARKS,
             resolution=self.resolution,seed=self.seed,selection=selection)
 
+    def evaluate_distributed(self,samples_dir,*,records_path,model='model',caption_key='prompt',generation_config):
+        from .distributed import evaluate_distributed
+        return evaluate_distributed(samples_dir,self.runtime or self.cache_dir/'runtime.json',
+            records_path=records_path,model=model,caption_key=caption_key,generation_config=generation_config)
+
     def evaluate(self,samples_dir,output_dir=None,*,model='model',records=None,benchmarks=None):
         from .scoring import evaluate,write_summary
         samples_dir=Path(samples_dir)
