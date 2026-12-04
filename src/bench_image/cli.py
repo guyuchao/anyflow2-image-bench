@@ -45,7 +45,7 @@ def main(argv=None):
         from ._legacy.official_suite import OFFICIAL_PROTOCOLS
         _print(dict(benchmarks={n:dict(prompts=OFFICIAL_PROTOCOLS[n].prompts,
             samples_per_prompt=OFFICIAL_PROTOCOLS[n].samples_per_prompt,images=OFFICIAL_PROTOCOLS[n].images) for n in BENCHMARKS},
-            headline_columns=list(FIELDS),full_images=33468));return
+            headline_columns=list(FIELDS),full_images=sum(OFFICIAL_PROTOCOLS[n].images for n in BENCHMARKS)));return
     if args.command in ('setup','download','doctor'):
         from .setup import setup,download,doctor
         if args.command=='doctor':value=doctor(args.runtime,gpu=args.gpu)

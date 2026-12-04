@@ -15,7 +15,7 @@ import uuid
 
 from .config import TOOLS, worker_environment
 from .protocols import BENCHMARKS,FIELDS,read_jsonl,write_jsonl,validate_records,output_path_for_record
-from ._collect_native import collect_dpg,collect_tiif
+from ._collect_native import collect_dpg
 from .generation import collect_generation,_lock
 
 
@@ -131,14 +131,9 @@ def collect_metrics(root,records,selected):
             if value.get(key,0)!=0:raise ValueError(f'{name}: {key} is nonzero; retain the failure and retry only failed judgments')
         return value
     for name in selected:
-        if name in ('tiif_short','tiif_long'):continue
         if name=='dpgbench':metrics[name]=collect_dpg(root,counts[name])
         elif name=='oneig_en':metrics[name]=summary(name)['scores']
         else:metrics[name]=summary(name)
-    if 'tiif_short' in selected or 'tiif_long' in selected:
-        model_name=_read(root/'evaluation_config.json')['model_name']
-        value=collect_tiif(root,counts['tiif_short'],counts['tiif_long'],model_name)
-        metrics['tiif_short']={'score':value['short']};metrics['tiif_long']={'score':value['long']}
     headline={}
     for title,(benchmark,key,scale) in FIELDS.items():
         if benchmark not in metrics:continue
@@ -154,8 +149,6 @@ def evaluate(root,runtime,*,benchmarks=None,devices='0',model_name='model',force
     validate_records(records)
     requested=tuple(benchmarks or [name for name in BENCHMARKS if any(r['benchmark']==name for r in records)])
     if set(requested)-set(BENCHMARKS) or len(requested)!=len(set(requested)):raise ValueError('Invalid scorer list')
-    if 'tiif_long' in requested or 'tiif_short' in requested:
-        requested=tuple(dict.fromkeys([*requested,'tiif_short','tiif_long']))
     if not set(requested)<={r['benchmark'] for r in records}:raise ValueError('Requested benchmark has no input records')
     partial=any(not row.get('reportable',False) for row in records)
     if not partial:validate_records(records,require_full=True)
@@ -170,20 +163,15 @@ def evaluate(root,runtime,*,benchmarks=None,devices='0',model_name='model',force
     if len(tokens) not in (1,4,8):raise ValueError('Use one, four, or eight GPUs per scorer')
     env=worker_environment(runtime,world_size=len(tokens),model_name=model_name)
     env['CUDA_VISIBLE_DEVICES']=','.join(tokens)
-    env['TIIF_PORT']=str(_port());env['WISE_PORT']=str(_port())
     source=Path(runtime['source_root'])
     config=dict(runtime_file=runtime['_file'],assets=runtime['assets'],python=runtime['python'],
                 world_size=len(tokens),partial=partial,model_name=model_name)
     for name in requested:
-        if name=='tiif_long':continue
-        # Fixed diagnostic replay uses one device per small scorer. This keeps
-        # request/batch order identical whether the caller supplies one GPU or
-        # an eight-GPU allocation; the two large TP judges retain all devices.
-        chosen=tokens[:1] if partial and name not in ('tiif_short','wise_verified') else tokens
+        chosen=tokens[:1] if partial else tokens
         current_config=dict(config,world_size=len(chosen))
         output=root/'scoring'/name;output.mkdir(parents=True,exist_ok=True)
         marker=output/'complete.json'
-        protocol='tiif_fixture_offline_v1' if partial and name=='tiif_short' else 'native_v1'
+        protocol='native_v1'
         if marker.exists():
             old=_read(marker)
             if old.get('protocol','native_v1')!=protocol:raise ValueError('Cached scorer used another protocol; use a fresh output directory')
@@ -192,20 +180,18 @@ def evaluate(root,runtime,*,benchmarks=None,devices='0',model_name='model',force
             raise ValueError('--force cannot overwrite scoring evidence; use a fresh run directory')
         local=dict(env,BENCH_SCORER_LOCAL_CACHE_ROOT=tempfile.mkdtemp(prefix='bench-image-'+name+'-'),
                    BENCH_SCORER_WORLD_SIZE=str(len(chosen)),CUDA_VISIBLE_DEVICES=','.join(chosen))
-        if partial:local.update(TIIF_CLIENTS='1',WISE_MAX_WORKERS='1')
         local['DPGBENCH_PORT']=str(_port())
         started=time.perf_counter()
         if name=='oneig_en':_oneig(root,source,local,chosen,partial=partial)
         else:
             _run(['bash',_snapshot_runner(output),'smoke' if partial else 'full',
                   name,root,source],local,output/'logs/runner.log')
-        this_metrics,_=collect_metrics(root,records,('tiif_short','tiif_long') if name=='tiif_short' else (name,))
+        this_metrics,_=collect_metrics(root,records,(name,))
         _atomic_json(marker,dict(complete=True,configuration=current_config,metrics=this_metrics,protocol=protocol,
                          elapsed_seconds=time.perf_counter()-started))
     available=[]
     for name in BENCHMARKS:
-        parent='tiif_short' if name=='tiif_long' else name
-        if (root/'scoring'/parent/'complete.json').exists():available.append(name)
+        if (root/'scoring'/name/'complete.json').exists():available.append(name)
     metrics,headline=collect_metrics(root,records,available)
     complete=set(available)=={r['benchmark'] for r in records}
     report=dict(evaluation_mode='fixture' if partial else 'full',benchmark_complete=complete and not partial,
@@ -224,9 +210,9 @@ def write_summary(root):
     names=tuple(name for name in BENCHMARKS if any(row['benchmark']==name for row in records))
     configurations=[]
     for name in names:
-        if not (root/'scoring'/('tiif_short' if name=='tiif_long' else name)/'complete.json').exists():
+        if not (root/'scoring'/name/'complete.json').exists():
             raise ValueError('Missing completed scorer: '+name)
-        marker=_read(root/'scoring'/('tiif_short' if name=='tiif_long' else name)/'complete.json')
+        marker=_read(root/'scoring'/name/'complete.json')
         configurations.append({k:v for k,v in marker['configuration'].items() if k!='world_size'})
     if any(not _compatible_configuration(a,b) for i,a in enumerate(configurations) for b in configurations[i+1:]):
         raise ValueError('Scorers used inconsistent runtime/model configurations')

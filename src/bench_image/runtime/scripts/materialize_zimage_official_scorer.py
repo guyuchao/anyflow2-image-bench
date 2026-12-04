@@ -12,14 +12,7 @@ from pathlib import Path
 from bench_image._legacy.official_layouts import materialize_official_layouts, read_records
 
 
-LAYOUT_BENCHMARKS = {
-    "geneval",
-    "dpgbench",
-    "tiif_short",
-    "oneig_en",
-    "t2i_corebench",
-    "wise_verified",
-}
+LAYOUT_BENCHMARKS = {"geneval", "dpgbench", "oneig_en"}
 
 
 def write_jsonl_atomic(path: Path, rows: list[dict]) -> None:
@@ -37,7 +30,7 @@ def main() -> int:
     parser.add_argument("--records", type=Path, required=True)
     parser.add_argument("--generation-manifest", type=Path, required=True)
     parser.add_argument("--image-root", type=Path, required=True)
-    parser.add_argument("--benchmark", required=True)
+    parser.add_argument("--benchmark", choices=sorted(LAYOUT_BENCHMARKS), required=True)
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--layout-root", type=Path, required=True)
     parser.add_argument("--model-name", required=True)
@@ -45,8 +38,6 @@ def main() -> int:
     args = parser.parse_args()
 
     requested = {args.benchmark}
-    if args.benchmark == "tiif_short":
-        requested.add("tiif_long")
 
     expected = [row for row in read_records(args.records) if row["benchmark"] in requested]
     generated = [

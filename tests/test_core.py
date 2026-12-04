@@ -3,11 +3,8 @@ import io
 import os
 from pathlib import Path
 import tempfile
-import subprocess
-import sys
 import unittest
 from unittest.mock import patch
-from types import SimpleNamespace
 import zipfile
 
 from bench_image.protocols import BENCHMARKS,FIELDS,validate_records,generation_samples
@@ -15,7 +12,7 @@ from bench_image.generation import _lock,_native_backend
 from bench_image.scoring import _device_tokens,_snapshot_runner,_compatible_configuration
 from bench_image.fixtures import extract_example,verify_reference
 from bench_image.setup import environment_plan
-from bench_image.config import WORKERS,TOOLS,PACKAGE,python_namespace_root
+from bench_image.config import PACKAGE,python_namespace_root
 from PIL import Image,ImageChops
 
 
@@ -45,11 +42,23 @@ class CoreTests(unittest.TestCase):
         self.assertFalse(_compatible_configuration(base,dict(model_name='other',assets={'judge':'original'})))
     def test_protocol_columns_and_counts(self):
         from bench_image._legacy.official_suite import OFFICIAL_PROTOCOLS
-        self.assertEqual(len(BENCHMARKS),11)
-        self.assertEqual(len(FIELDS),14)
-        self.assertEqual(sum(OFFICIAL_PROTOCOLS[n].images for n in BENCHMARKS),33468)
-        self.assertIn('HPSv3',FIELDS)
-        self.assertNotIn('HPSv3++',FIELDS)
+        self.assertEqual(set(BENCHMARKS), {"geneval", "dpgbench", "oneig_en"})
+        self.assertEqual(len(FIELDS),3)
+        self.assertEqual(sum(OFFICIAL_PROTOCOLS[n].images for n in BENCHMARKS),10952)
+        self.assertEqual(set(FIELDS), {'GenEval','DPG-Bench','OneIG-EN Overall'})
+
+    def test_fixture_has_only_three_benchmarks_and_complete_repetitions(self):
+        archive=Path(__file__).resolve().parents[1]/'examples/reference.zip'
+        with zipfile.ZipFile(archive) as bundle:
+            records=[json.loads(line) for line in bundle.read('records.jsonl').decode().splitlines()]
+            expected=json.loads(bundle.read('expected_metrics.json'))
+            self.assertEqual(len(records),56)
+            self.assertEqual({r['benchmark'] for r in records},set(BENCHMARKS))
+            self.assertEqual(set(expected['headline_metrics']),set(FIELDS))
+            self.assertEqual(expected['image_count'],56)
+            validate_records(records)
+            self.assertEqual(set(bundle.namelist()),{r['fixture_image'] for r in records} |
+                {'records.jsonl','reference.json','generation_config.json','expected_metrics.json','selection.json'})
 
     def test_fail_closed_repetition_and_full(self):
         rows=[dict(benchmark='geneval',artifact_id=f'geneval:{i}',prompt_index=0,sample_index=i,
@@ -87,18 +96,18 @@ class CoreTests(unittest.TestCase):
             archive=Path(d)/'fixture.zip'
             image=Image.new('RGB',(64,64),(27,91,188));buffer=io.BytesIO()
             image.save(buffer,format='WEBP',lossless=True)
-            row=dict(benchmark='cvtg',artifact_id='cvtg:0:0',prompt_index=0,sample_index=0,
+            row=dict(benchmark='geneval',artifact_id='geneval:0:0',prompt_index=0,sample_index=0,
                 width=64,height=64,prompt='A textured poster',reportable=False,fixture_image='image.webp')
             with zipfile.ZipFile(archive,'w') as bundle:
-                bundle.writestr('records.jsonl',json.dumps(row)+'\n')
+                bundle.writestr('records.jsonl',''.join(json.dumps(dict(row, artifact_id=f'geneval:0:{i}',sample_index=i))+'\n' for i in range(4)))
                 bundle.writestr('image.webp',buffer.getvalue())
                 for name in ('reference','generation_config','expected_metrics','selection'):
                     bundle.writestr(name+'.json','{}')
             root=Path(d)/'out'
             result=extract_example(root,archive)
             self.assertFalse(result['benchmark_complete'])
-            self.assertEqual(result['images'],1)
-            with Image.open(root/'cvtg/raw_images/000000_00.png') as decoded:
+            self.assertEqual(result['images'],4)
+            with Image.open(root/'geneval/raw_images/000000_00.png') as decoded:
                 self.assertIsNone(ImageChops.difference(image,decoded).getbbox())
 
     def test_reference_requires_complete_exact_columns(self):
@@ -120,55 +129,14 @@ class CoreTests(unittest.TestCase):
             self.assertNotIn('$OUTPUT/logs',first.read_text())
             self.assertIn('LOGS=',first.read_text())
 
-    def test_paddle_model_identity_and_cvtg_spaces(self):
-        text=(WORKERS/'score_cvtg.py').read_text()
-        self.assertIn('recognized_text(raw, separator=" ")',text)
-        loader=(WORKERS/'score_ocr.py').read_text()
-        self.assertIn('en_PP-OCRv5_mobile_rec',loader)
-        self.assertIn('PP-OCRv5_server_det',loader)
 
-    def test_setup_isolated_and_paddle_not_downgraded(self):
+    def test_setup_contains_only_generation_and_three_scorers(self):
         with tempfile.TemporaryDirectory() as d:
             plan=environment_plan(Path(d))
-        self.assertGreaterEqual(len(plan),12)
-        ocr=next(item for item in plan if 'CVTG_OCR_PYTHON' in item['recipe']['exports'])
-        self.assertIn('paddleocr==3.3.3',ocr['recipe']['packages'])
-        self.assertEqual(ocr['recipe']['paddle'],'3.3.1')
+        self.assertEqual({item['name'] for item in plan}, {'generation','geneval','dpg','oneig'})
         for item in plan:self.assertTrue(item['prefix'].startswith(d))
 
-    def test_tiif_full_and_diagnostic_modes_are_distinct(self):
-        source='line_indices = sample_idx[attr_type]\nclient = openai.OpenAI()\ntemperature=1.0 # You may set it to 0 if you require stricter reproducibility.\nprompt_template = random.choice([raw_prompt, raw_prompt_1, raw_prompt_2])\n'
-        with tempfile.TemporaryDirectory() as d:
-            original=Path(d)/'source.py';full=Path(d)/'full.py';fixture=Path(d)/'fixture.py'
-            original.write_text(source)
-            command=[sys.executable,str(TOOLS/'prepare_tiif_pinned_evaluator.py'),'--source',str(original)]
-            subprocess.run(command+['--output',str(full)],check=True,capture_output=True)
-            subprocess.run(command+['--output',str(fixture),'--deterministic-fixture'],check=True,capture_output=True)
-            self.assertIn('temperature=1.0',full.read_text())
-            self.assertIn('random.choice(',full.read_text())
-            self.assertIn('temperature=0.0, seed=0',fixture.read_text())
-            self.assertIn('random.Random("fixture-v1:',fixture.read_text())
-            self.assertIn('bench_image.tiif_offline',fixture.read_text())
-            self.assertNotIn('bench_image.tiif_offline',full.read_text())
 
-    def test_offline_client_preserves_messages_and_native_generation_defaults(self):
-        from bench_image.tiif_offline import OfflineClient
-        class FakeLLM:
-            def __init__(self,**kwargs):self.kwargs=kwargs
-            def get_default_sampling_params(self):return SimpleNamespace(repetition_penalty=1.05)
-            def chat(self,messages,*,sampling_params,use_tqdm):
-                self.seen=(messages,sampling_params,use_tqdm)
-                return [SimpleNamespace(outputs=[SimpleNamespace(finish_reason='stop',text='yes because visible')])]
-        messages=[dict(role='user',content='unchanged original question')]
-        with patch.dict(sys.modules,{'vllm':SimpleNamespace(LLM=FakeLLM)}),patch.dict(os.environ,{'TIIF_MODEL':'official-local-model','BENCH_SCORER_WORLD_SIZE':'8'}):
-            client=OfflineClient(api_key='local-open-model',base_url='unused')
-            output=client.chat.completions.create(model='judge',messages=messages,temperature=0,seed=0)
-            self.assertEqual(output.choices[0].message.content,'yes because visible')
-            self.assertIs(client.engine.seen[0],messages)
-            self.assertEqual(client.engine.seen[1].repetition_penalty,1.05)
-            self.assertEqual(client.engine.kwargs['tensor_parallel_size'],8)
-            self.assertFalse(client.engine.kwargs['enable_prefix_caching'])
-            self.assertEqual(os.environ['VLLM_ENABLE_V1_MULTIPROCESSING'],'0')
 
 
 if __name__=='__main__':unittest.main()

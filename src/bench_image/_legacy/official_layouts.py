@@ -115,8 +115,6 @@ def materialize_official_layouts(
         prompt_groups[(str(row["benchmark"]), int(row["prompt_index"]))].append(row)
 
     counts = defaultdict(int)
-    geneval2_mapping = {}
-    tiif_indices = defaultdict(set)
     grid_jobs = []
     for (benchmark, prompt_index), group in prompt_groups.items():
         group.sort(key=lambda row: int(row["sample_index"]))
@@ -128,23 +126,12 @@ def materialize_official_layouts(
             (folder / "metadata.jsonl").write_text(json.dumps(metadata, ensure_ascii=False), encoding="utf-8")
             for row, source in zip(group, sources):
                 _link(source, folder / "samples" / f"{int(row['sample_index']):04d}.png")
-        elif benchmark == "geneval2":
-            geneval2_mapping[str(group[0]["prompt"])] = str(sources[0].resolve())
         elif benchmark == "dpgbench":
             grid_jobs.append((
                 sources,
                 layout_root / "dpgbench" / Path(metadata["source_id"]).with_suffix(".png"),
                 "PNG",
             ))
-        elif benchmark in {"tiif_short", "tiif_long"}:
-            variant = "short_description" if benchmark.endswith("short") else "long_description"
-            dimension = str(metadata["dimension"])
-            local_index = int(metadata["local_index"])
-            tiif_indices[dimension].add(local_index)
-            _link(sources[0], layout_root / "tiif" / dimension / model_name / variant / f"{local_index}.png")
-        elif benchmark in {"cvtg", "longtext_en"}:
-            for row, source in zip(group, sources):
-                _link(source, layout_root / benchmark / "images" / f"{prompt_index:05d}_{int(row['sample_index']):04d}.png")
         elif benchmark == "oneig_en":
             folder = ONEIG_FOLDERS[str(metadata["category"])]
             grid_jobs.append((
@@ -152,31 +139,6 @@ def materialize_official_layouts(
                 layout_root / "oneig_en" / folder / model_name / f"{metadata['id']}.webp",
                 "WEBP",
             ))
-        elif benchmark == "qwen_image_bench_en":
-            _link(sources[0], layout_root / benchmark / "images" / f"{int(metadata['ID']):06d}.png")
-        elif benchmark == "wise_verified":
-            _link(
-                sources[0],
-                layout_root / benchmark / "images" / f"{int(metadata['prompt_id'])}.png",
-            )
-        elif benchmark == "wegenbench":
-            _link(
-                sources[0],
-                layout_root / benchmark / str(metadata["subset"]) / f"{metadata['id']}.png",
-            )
-        elif benchmark == "bizgeneval":
-            filename = f"{metadata.get('domain', '')}_{metadata.get('dimension', '')}_{metadata['id']}.png"
-            _link(sources[0], layout_root / benchmark / "images" / filename)
-        elif benchmark == "t2i_corebench":
-            for row, source in zip(group, sources):
-                filename = f"{metadata['item_id']}-{int(row['sample_index'])}.png"
-                _link(source, layout_root / benchmark / model_name / metadata["subset"] / filename)
-        elif benchmark == "hpsv3_official":
-            category = str(metadata["category"])
-            stem = f"{int(metadata['category_index']):05d}"
-            destination = layout_root / benchmark / category / f"{stem}.png"
-            _link(sources[0], destination)
-            destination.with_suffix(".txt").write_text(str(group[0]["prompt"]), encoding="utf-8")
         else:
             raise ValueError(f"No official layout adapter for {benchmark}")
         counts[benchmark] += len(group)
@@ -186,23 +148,11 @@ def materialize_official_layouts(
     with ThreadPoolExecutor(max_workers=grid_workers) as executor:
         list(executor.map(lambda job: _grid(job[0], job[1], format_name=job[2]), grid_jobs))
 
-    if geneval2_mapping:
-        path = layout_root / "geneval2" / "image_paths.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(geneval2_mapping, indent=2, ensure_ascii=False), encoding="utf-8")
-    if tiif_indices:
-        path = layout_root / "tiif" / "sample_indices.json"
-        path.write_text(
-            json.dumps({key: sorted(value) for key, value in sorted(tiif_indices.items())}, indent=2),
-            encoding="utf-8",
-        )
     summary = {
         "layout_root": str(layout_root.resolve()),
         "model_name": model_name,
         "raw_image_count": len(rows),
         "benchmark_image_counts": dict(counts),
-        "geneval2_mapping_count": len(geneval2_mapping),
-        "tiif_dimension_count": len(tiif_indices),
     }
     layout_root.mkdir(parents=True, exist_ok=True)
     (layout_root / "layout_summary.json").write_text(

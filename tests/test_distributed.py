@@ -26,8 +26,8 @@ def distributed_worker(rank, rendezvous, directory, failure):
             for benchmark in benchmarks:
                 (root / f'{benchmark}.json').write_text(json.dumps(dict(rank=rank, devices=devices)))
 
-        prepare = Mock(return_value=['geneval', 'geneval2', 'dpgbench'])
-        summary = Mock(return_value={'benchmark_complete': True, 'image_count': 11752})
+        prepare = Mock(return_value=['geneval', 'oneig_en', 'dpgbench'])
+        summary = Mock(return_value={'benchmark_complete': True, 'image_count': 10952})
         if failure == 'prepare':
             prepare.side_effect = ValueError('invalid images')
         if failure == 'summary':
@@ -57,16 +57,16 @@ class DistributedTests(unittest.TestCase):
     def test_metadata_preserves_original_and_model_input_prompts(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            rows = [dict(benchmark='geneval2', id=index, prompt=f'prompt {index}',
-                flux3_upsampler=f'expanded prompt {index}', seeds=[index], metadata={}) for index in range(800)]
+            rows = [dict(benchmark='oneig_en', id=index, prompt=f'prompt {index}',
+                flux3_upsampler=f'expanded prompt {index}', seeds=[index*4+j for j in range(4)], metadata={}) for index in range(1120)]
             source = root / 'source.json'
             source.write_text(json.dumps(rows))
             with patch('bench_image.distributed.register_images') as register:
                 names = _prepare_inputs(root / 'images', source, 'flux3_upsampler', 'fixture', {'num_inference_steps': 4})
-            self.assertEqual(names, ['geneval2'])
+            self.assertEqual(names, ['oneig_en'])
             register.assert_called_once()
             manifest = [json.loads(line) for line in (root / 'images/generation_manifest.jsonl').read_text().splitlines()]
-            self.assertEqual(len(manifest), 800)
+            self.assertEqual(len(manifest), 4480)
             self.assertEqual(manifest[0]['prompt'], 'prompt 0')
             self.assertEqual(manifest[0]['model_input_prompt'], 'expanded prompt 0')
             self.assertEqual(manifest[0]['actual_nfe'], 4)
@@ -76,7 +76,7 @@ class DistributedTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'incompatible resume'):
                     _prepare_inputs(root / 'images', source, 'prompt', 'fixture', {'num_inference_steps': 4})
             self.assertEqual((root / 'images/generation_manifest.jsonl').read_text(), previous)
-            rows[0]['seeds'] = [999]
+            rows[0]['seeds'] = [999, 1, 2, 3]
             source.write_text(json.dumps(rows))
             with self.assertRaisesRegex(ValueError, 'another sample selection'):
                 _prepare_inputs(root / 'images', source, 'flux3_upsampler', 'fixture', {'num_inference_steps': 4})
@@ -122,7 +122,7 @@ class DistributedTests(unittest.TestCase):
                     self.assertTrue(all(report == reports[0] for report in reports))
                     self.assertEqual(json.loads((root / 'geneval.json').read_text())['rank'], 0)
                     self.assertEqual(json.loads((root / 'dpgbench.json').read_text())['rank'], 0)
-                    self.assertEqual(json.loads((root / 'geneval2.json').read_text())['rank'], 2)
+                    self.assertEqual(json.loads((root / 'oneig_en.json').read_text())['rank'], 2)
 
 
 if __name__ == '__main__':

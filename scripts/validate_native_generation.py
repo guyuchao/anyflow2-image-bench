@@ -17,7 +17,7 @@ def main():
     a=p.parse_args()
     rows=read_jsonl(a.reference_run/'run/records.jsonl')
     selected=[]
-    for name in ('geneval','cvtg','longtext_en'):
+    for name in ('geneval','dpgbench','oneig_en'):
         first=next(row['prompt_index'] for row in rows if row['benchmark']==name)
         selected.extend(dict(row,reportable=False,smoke_selection='native_adapter_validation',
             seed=1000*row['prompt_index']+row['sample_index']) for row in rows

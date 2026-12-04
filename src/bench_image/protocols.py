@@ -1,26 +1,14 @@
-"""The 14 headline columns, represented by eleven generation protocols."""
+"""Official prompts and headline metrics for the three image benchmarks."""
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
 from ._legacy.official_suite import OFFICIAL_PROTOCOLS, build_records, output_path_for_record
 
-BENCHMARKS=('geneval','geneval2','dpgbench','tiif_short','tiif_long','cvtg',
-            'longtext_en','oneig_en','qwen_image_bench_en','hpsv3_official','wise_verified')
+BENCHMARKS=('geneval','dpgbench','oneig_en')
 FIELDS={
  'GenEval':('geneval','overall',100),
- 'GenEval2 AM':('geneval2','soft_tifa_am',1),
- 'GenEval2 GM':('geneval2','soft_tifa_gm',1),
  'DPG-Bench':('dpgbench','score',1),
- 'TIIF Short':('tiif_short','score',100),
- 'TIIF Long':('tiif_long','score',100),
- 'CVTG WA':('cvtg','word_accuracy',100),
- 'CVTG NED':('cvtg','ned',100),
- 'CVTG CLIP':('cvtg','clip_score',100),
- 'LongText-EN':('longtext_en','text_score',100),
  'OneIG-EN Overall':('oneig_en','overall',100),
- 'Qwen-Image-Bench-EN Overall':('qwen_image_bench_en','overall',1),
- 'HPSv3':('hpsv3_official','overall',1),
- 'WISE Overall':('wise_verified','wiscore',100),
 }
 
 
@@ -39,7 +27,7 @@ def expand_prompt_records(prompts, *, height=1024, width=1024):
     for item in prompts:
         benchmark=item['benchmark'];prompt_index=int(item['id'])
         metadata=dict(item['metadata'])
-        if benchmark in ('geneval','geneval2'):metadata['prompt']=item['prompt']
+        if benchmark=='geneval':metadata['prompt']=item['prompt']
         for sample_index,seed in enumerate(item['seeds']):
             row={key:value for key,value in item.items() if key not in ('id','seeds')}
             row.update(prompt_index=prompt_index,sample_index=sample_index,
@@ -89,10 +77,9 @@ def generation_samples(*,source_root,benchmarks=BENCHMARKS,resolution=1024,seed=
     names=tuple(benchmarks)
     if len(names)!=len(set(names)) or set(names)-set(BENCHMARKS):raise ValueError('Invalid benchmark list')
     source_root=Path(source_root).expanduser().resolve()
-    source_names=('geneval','geneval2','dpgbench','dpgbench_questions','tiif','longtext_en',
-                  'oneig_en','hpsv3_official','wise_verified')
+    source_names=('geneval','dpgbench','oneig_en')
     sources={name:source_root/name for name in source_names}
-    rows=build_records(sources,names,profile='official_report',fallback_resolution=resolution,hps_resolution=resolution)
+    rows=build_records(sources,names,profile='official_report',fallback_resolution=resolution)
     if selection is not None:
         if set(selection)!=set(names):raise ValueError('Selection must explicitly identify every requested benchmark')
         rows=[r for r in rows if r['prompt_index'] in selection[r['benchmark']]]

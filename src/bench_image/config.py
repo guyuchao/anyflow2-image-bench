@@ -55,7 +55,6 @@ def worker_environment(runtime, *,world_size,model_name):
     for key in ('HF_TOKEN','HUGGING_FACE_HUB_TOKEN','GH_TOKEN','GITHUB_TOKEN'):env.pop(key,None)
     env.update({k:str(v) for k,v in runtime.get('environment',{}).items()})
     env.update({k:str(v) for k,v in runtime['assets'].items()})
-    env['LONGTEXT_QWEN_MODEL']=runtime['assets'].get('LONGTEXT_QWEN_MODEL',runtime['assets']['ONEIG_QWEN_MODEL'])
     env.update({k:str(v) for k,v in runtime['python'].items()})
     env.update(BENCH_REPO_ROOT=str(PACKAGE/'runtime'),BENCH_WORKER_ROOT=str(WORKERS),
                BENCH_SETUP_PYTHON=runtime.get('setup_python',runtime['python']['GENERATION_PYTHON']),

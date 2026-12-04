@@ -40,16 +40,11 @@ def environment_plan(root,only=None):
                              'torch=='+torch,'torchvision=='+vision])
         torch_pins=['torch=='+spec['torch'][0],'torchvision=='+spec['torch'][1]] if 'torch' in spec else []
         commands.append([str(python),'-m','pip','install',*torch_pins,*spec['packages']])
-        if spec.get('paddle'):
-            commands.append([str(python),'-m','pip','install','paddlepaddle-gpu=='+spec['paddle'],
-                             '--index-url','https://www.paddlepaddle.org.cn/packages/stable/cu126/'])
         if spec.get('compile_mmcv'):
             commands.append([str(python),'-m','pip','install','--no-build-isolation','--no-binary=mmcv-full',
                              'mmcv-full=='+spec['compile_mmcv']])
         if spec.get('flash_attention_wheel'):
             commands.append([str(python),'-m','pip','install',spec['flash_attention_wheel']])
-        if spec.get('source_package'):
-            commands.append([str(python),'-m','pip','install','--no-deps',str(root/'sources'/spec['source_package'])])
         plan.append(dict(name=name,prefix=str(prefix),recipe=spec,commands=commands))
     return plan
 
@@ -108,7 +103,9 @@ def download(root=None,*,dry_run=False,only=None):
     if selected and selected-known:raise ValueError('Unknown resources: '+str(sorted(selected-known)))
     assets={};receipt=root/'download_receipt.json'
     previous=json.loads(receipt.read_text()) if receipt.exists() else {}
-    assets.update(previous.get('assets',{}))
+    supported={*catalog['huggingface'],*catalog['http'],*catalog['modelscope'],*catalog['google_drive'],
+               'ONEIG_DREAMSIM_CACHE','GENEVAL_MODEL_CONFIG'}
+    assets.update({k:v for k,v in previous.get('assets',{}).items() if k in supported})
     def want(name):return selected is None or name in selected
     for name,(url,revision) in catalog['git'].items():
         if want(name) or (selected and 'sources' in selected):_git(root,name,url,revision)
@@ -159,9 +156,7 @@ def download(root=None,*,dry_run=False,only=None):
         if not python.exists():raise ValueError('Install oneig environment first (bench-image setup)')
         _command([python,'-c',f'from dreamsim import dreamsim; model,_=dreamsim(pretrained=True,device="cpu",cache_dir={str(destination)!r});del model'])
         assets['ONEIG_DREAMSIM_CACHE']=str(destination)
-    if 'ONEIG_QWEN_MODEL' in assets:assets['LONGTEXT_QWEN_MODEL']=assets['ONEIG_QWEN_MODEL']
     assets['GENEVAL_MODEL_CONFIG']=str(root/'sources/mmdetection/configs/mask2former/mask2former_swin-s-p4-w7-224_lsj_8x2_50e_coco.py')
-    assets['QWEN_IMAGE_BENCH_ROOT']=str(root/'sources/qwen_image_bench')
     result=dict(cache_root=str(root),assets=assets,catalog=catalog,
                 limitations=['Legacy official mPLUG ModelScope endpoint exposes master, not an immutable revision; see README.'])
     root.mkdir(parents=True,exist_ok=True);receipt.write_text(json.dumps(result,indent=2)+'\n')
@@ -207,7 +202,7 @@ def doctor(runtime=None,*,gpu=False):
     catalog=_data('resources.json')
     required_python={key for spec in _data('environments.json').values() for key in spec['exports']}
     required_assets={*catalog['huggingface'],*catalog['http'],*catalog['modelscope'],*catalog['google_drive'],
-        'ONEIG_DREAMSIM_CACHE','GENEVAL_MODEL_CONFIG','QWEN_IMAGE_BENCH_ROOT'}
+        'ONEIG_DREAMSIM_CACHE','GENEVAL_MODEL_CONFIG'}
     failures.extend('Missing interpreter key: '+key for key in sorted(required_python-set(value['python'])))
     failures.extend('Missing asset key: '+key for key in sorted(required_assets-set(value['assets'])))
     for key,path in value['python'].items():
@@ -226,8 +221,7 @@ def doctor(runtime=None,*,gpu=False):
         if process.returncode or observed!=revision:failures.append('Wrong official source revision: '+key)
     if gpu:
         for key,path in value['python'].items():
-            code=('import paddle;assert paddle.is_compiled_with_cuda();assert paddle.device.cuda.device_count()>0'
-                  if key=='CVTG_OCR_PYTHON' else 'import torch;assert torch.cuda.is_available()')
+            code='import torch;assert torch.cuda.is_available()'
             process=subprocess.run([path,'-c',code],capture_output=True,text=True)
             if process.returncode:failures.append('CUDA probe failed: '+key)
     report=dict(complete=not failures,failures=failures,interpreters=result,sources=sources,runtime=value['_file'],

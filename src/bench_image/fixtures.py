@@ -10,7 +10,7 @@ import zipfile
 from PIL import Image
 from .protocols import read_jsonl,write_jsonl,output_path_for_record,validate_records
 
-DEFAULT_URL='https://raw.githubusercontent.com/JunyiWuCode/bench_image/v0.1.0/examples/reference.zip'
+DEFAULT_URL='https://raw.githubusercontent.com/guyuchao/anyflow2-image-bench/main/examples/reference.zip'
 
 
 def extract_example(output,archive=None):
