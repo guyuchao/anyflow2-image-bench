@@ -89,7 +89,7 @@ class DistributedTests(unittest.TestCase):
         validate_records(records)
         self.assertEqual([row['seed'] for row in records], [19, 3, 701, 42])
         self.assertEqual([row['sample_index'] for row in records], [0, 1, 2, 3])
-        self.assertEqual(records[3]['image_path'], 'geneval/raw_images/000007_03.png')
+        self.assertEqual(records[3]['image_path'], 'geneval/000007_03.png')
         self.assertEqual(records[0]['metadata']['prompt'], 'a bench')
         self.assertNotIn('prompt', prompts[0]['metadata'])
 

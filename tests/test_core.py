@@ -107,8 +107,14 @@ class CoreTests(unittest.TestCase):
             result=extract_example(root,archive)
             self.assertFalse(result['benchmark_complete'])
             self.assertEqual(result['images'],4)
-            with Image.open(root/'geneval/raw_images/000000_00.png') as decoded:
+            with Image.open(root/'geneval/000000_00.png') as decoded:
                 self.assertIsNone(ImageChops.difference(image,decoded).getbbox())
+            from bench_image.api import register_images
+            records=[json.loads(line) for line in (root/'records.jsonl').read_text().splitlines()]
+            registered=register_images(records,root,Path(d)/'registered')
+            target=registered/'geneval/000000_00.png'
+            self.assertEqual(target.resolve(),(root/'geneval/000000_00.png').resolve())
+            self.assertFalse((registered/'geneval/raw_images').exists())
 
     def test_reference_requires_complete_exact_columns(self):
         with tempfile.TemporaryDirectory() as d:

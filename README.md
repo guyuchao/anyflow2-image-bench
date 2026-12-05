@@ -59,6 +59,17 @@ Use `--runtime` or `ImageBench(runtime=...)` for another explicit configuration.
 
 ## Generate and score
 
+Use one directory per model, with generated PNGs directly under each benchmark:
+
+```text
+my_model/
+├── geneval/000000_00.png ...
+├── dpgbench/000000_00.png ...
+└── oneig_en/000000_00.png ...
+```
+
+Pass `my_model` as the input directory. Older results with a `raw_images/` subdirectory must move their PNGs up one level.
+
 ```python
 from pathlib import Path
 from bench_image import ImageBench

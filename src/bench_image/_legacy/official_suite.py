@@ -166,7 +166,7 @@ def output_path_for_record(root: str | Path, record: Mapping) -> Path:
     benchmark = str(record["benchmark"])
     prompt_index = int(record["prompt_index"])
     sample_index = int(record["sample_index"])
-    return root / benchmark / "raw_images" / f"{prompt_index:06d}_{sample_index:02d}.png"
+    return root / benchmark / f"{prompt_index:06d}_{sample_index:02d}.png"
 
 
 def write_records(path: str | Path, records: Iterable[Mapping]) -> dict:
